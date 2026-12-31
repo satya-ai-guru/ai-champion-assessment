@@ -33,6 +33,7 @@ export function ResultsView({
   const [aiCoachAvailable, setAiCoachAvailable] = useState(false);
   const [aiCoachLoading, setAiCoachLoading] = useState(false);
   const [aiCoachNote, setAiCoachNote] = useState('');
+  const [aiCoachError, setAiCoachError] = useState('');
 
   useEffect(() => {
     fetch('/api/capabilities')
@@ -80,11 +81,14 @@ export function ResultsView({
 
   const handleGenerateCoachNote = async () => {
     setAiCoachLoading(true);
-    setFeedback('');
+    setAiCoachError('');
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 22000);
     try {
       const res = await fetch('/api/coach', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           userName: report.userName,
           roleLabel: report.roleLabel,
@@ -96,12 +100,19 @@ export function ResultsView({
           recommendedProject: report.recommendedProject.title,
         }),
       });
-      if (!res.ok) throw new Error('Coach request failed');
-      const data = await res.json();
-      setAiCoachNote(data.coachingNote || '');
-    } catch {
-      setFeedback('Live Gemini coaching is currently unavailable; your full tailored roadmap below is ready to use.');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.coachingNote) {
+        throw new Error(data.error || 'Unable to generate coaching note right now.');
+      }
+      setAiCoachNote(data.coachingNote);
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.name === 'AbortError'
+          ? 'The coaching request timed out. Please try again—your full 30-day roadmap below is ready to use.'
+          : 'Live AI coaching is temporarily busy. Please try again in a moment.';
+      setAiCoachError(msg);
     } finally {
+      window.clearTimeout(timer);
       setAiCoachLoading(false);
     }
   };
@@ -357,6 +368,11 @@ export function ResultsView({
             <Sparkles size={15} />
             {aiCoachLoading ? 'Crafting Your Coaching Note...' : 'Generate Custom AI Coach Note'}
           </button>
+          {aiCoachError && (
+            <p role="alert" style={{ marginTop: 12, color: '#F2C083', fontSize: '0.86rem' }}>
+              {aiCoachError}
+            </p>
+          )}
           {aiCoachNote && <div className="ai-coach-output">{aiCoachNote}</div>}
         </section>
       )}
